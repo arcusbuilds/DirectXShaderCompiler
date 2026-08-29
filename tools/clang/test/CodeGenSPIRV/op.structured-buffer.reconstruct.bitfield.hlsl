@@ -13,10 +13,20 @@ struct Derived : Base {
 
 RWStructuredBuffer<Derived> g_probes : register(u0);
 
+// Mixed-signedness merge: the storage unit takes the first field's (signed)
+// type, so an init list must bitcast the unsigned field before inserting it.
+struct MixedInit {
+  int a : 7;
+  uint b : 2;
+};
+
+RWStructuredBuffer<MixedInit> g_mixed : register(u1);
+
 [numthreads(64u, 1u, 1u)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
 
 // CHECK:     [[p:%[a-zA-Z0-9_]+]] = OpVariable %_ptr_Function_Derived_0 Function
+// CHECK:     [[m:%[a-zA-Z0-9_]+]] = OpVariable %_ptr_Function_MixedInit_0 Function
   Derived p;
 
 // CHECK:   [[tmp:%[0-9]+]] = OpAccessChain %_ptr_Function_uint [[p]] %int_0 %int_0
@@ -55,5 +65,20 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
 // CHECK:   [[tmp_7:%[0-9]+]] = OpCompositeConstruct %Derived [[base]] [[mem1]] [[mem2]] [[mem3]]
 // CHECK:                  OpStore [[ptr]] [[tmp_7]]
 	g_probes[0] = p;
+
+// The init list folds a and b into one storage word: bitcast the unsigned
+// field's constant to the storage type before inserting it.
+// CHECK:  [[cast_m:%[0-9]+]] = OpBitcast %int %uint_2
+// CHECK:[[insert_m:%[0-9]+]] = OpBitFieldInsert %int %int_3 [[cast_m]] %uint_7 %uint_2
+// CHECK: [[ctor_m:%[0-9]+]] = OpCompositeConstruct %MixedInit_0 [[insert_m]]
+// CHECK:                  OpStore [[m]] [[ctor_m]]
+	MixedInit m = { 3, 2 };
+
+// CHECK:   [[m_0:%[0-9]+]] = OpLoad %MixedInit_0 [[m]]
+// CHECK: [[ptr_m:%[0-9]+]] = OpAccessChain %_ptr_Uniform_MixedInit %g_mixed %int_0 %uint_0
+// CHECK: [[mem_m:%[0-9]+]] = OpCompositeExtract %int [[m_0]] 0
+// CHECK:[[ctor_m2:%[0-9]+]] = OpCompositeConstruct %MixedInit [[mem_m]]
+// CHECK:                  OpStore [[ptr_m]] [[ctor_m2]]
+	g_mixed[0] = m;
 }
 
