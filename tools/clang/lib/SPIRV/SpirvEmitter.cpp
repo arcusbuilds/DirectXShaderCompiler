@@ -33,6 +33,8 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Casting.h"
 
+#include <limits>
+
 #ifdef SUPPORT_QUERY_GIT_COMMIT_INFO
 #include "clang/Basic/Version.h"
 #else
@@ -16843,12 +16845,22 @@ SpirvEmitter::decomposeToScalars(SpirvInstruction *inst) {
     type = lowerTypeVisitor.lowerType(resultType, inst->getLayoutRule(), false,
                                       inst->getSourceLocation());
 
+    // Merged bitfields all report the same SPIR-V field index; the storage
+    // unit's type is the one the first field of the group was extracted with.
+    uint32_t storageFieldIndex = std::numeric_limits<uint32_t>::max();
+    QualType storageFieldType;
+
     forEachSpirvField(
         recordType, dyn_cast<StructType>(type),
-        [this, inst, &result](size_t spirvFieldIndex, const QualType &fieldType,
-                              const StructType::FieldInfo &fieldInfo) {
+        [this, inst, &result, &storageFieldIndex,
+         &storageFieldType](size_t spirvFieldIndex, const QualType &fieldType,
+                            const StructType::FieldInfo &fieldInfo) {
+          if (fieldInfo.fieldIndex != storageFieldIndex) {
+            storageFieldIndex = fieldInfo.fieldIndex;
+            storageFieldType = fieldType;
+          }
           auto *field = spvBuilder.createCompositeExtract(
-              fieldType, inst, {fieldInfo.fieldIndex},
+              storageFieldType, inst, {fieldInfo.fieldIndex},
               inst->getSourceLocation());
           field->setLayoutRule(inst->getLayoutRule());
           auto decomposedField = decomposeToScalars(field);
