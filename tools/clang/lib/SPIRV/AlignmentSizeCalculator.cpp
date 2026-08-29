@@ -117,8 +117,17 @@ std::pair<uint32_t, uint32_t> AlignmentSizeCalculator::getAlignmentAndSize(
       if (!field->isBitField() || !lastField->isBitField())
         break;
 
-      // Not the same type as the previous bitfield. Ignoring.
-      if (lastField->getType() != field->getType())
+      // Bitfields share a storage unit only if the unit has the same width.
+      // Signedness may differ: the unit keeps the storage type of the bitfield
+      // that opened it, and accesses bitcast into it, like DXIL does. This
+      // condition must stay equivalent to the one in
+      // LowerTypeVisitor::populateLayoutInformation, which decides the SPIR-V
+      // struct member list: if they disagree, the member list and the
+      // Offset/ArrayStride decorations describe different layouts.
+      if (getElementSpirvBitwidth(astContext, lastField->getType(),
+                                  spvOptions.enable16BitTypes) !=
+          getElementSpirvBitwidth(astContext, field->getType(),
+                                  spvOptions.enable16BitTypes))
         break;
 
       // Not enough room left to fit this bitfield. Starting a new slot.

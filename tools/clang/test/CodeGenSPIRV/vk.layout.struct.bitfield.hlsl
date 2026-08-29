@@ -17,8 +17,7 @@
 // CHECK-NOT: OpMemberDecorate %S5 2 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S6 0 Offset 0
-// CHECK:     OpMemberDecorate %S6 1 Offset 4
-// CHECK-NOT: OpMemberDecorate %S6 2 Offset {{.+}}
+// CHECK-NOT: OpMemberDecorate %S6 1 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S7 0 Offset 0
 // CHECK:     OpMemberDecorate %S7 1 Offset 4
@@ -34,10 +33,7 @@
 // CHECK-NOT: OpMemberDecorate %S9 2 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S10 0 Offset 0
-// CHECK:     OpMemberDecorate %S10 1 Offset 4
-// CHECK:     OpMemberDecorate %S10 2 Offset 8
-// CHECK:     OpMemberDecorate %S10 3 Offset 12
-// CHECK-NOT: OpMemberDecorate %S10 4 Offset {{.+}}
+// CHECK-NOT: OpMemberDecorate %S10 1 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S11 0 Offset 0
 // CHECK:     OpMemberDecorate %S11 1 Offset 4
@@ -70,11 +66,11 @@
 // CHECK:  %S3 = OpTypeStruct %uint
 // CHECK:  %S4 = OpTypeStruct %uint
 // CHECK:  %S5 = OpTypeStruct %uint %uint
-// CHECK:  %S6 = OpTypeStruct %uint %int
+// CHECK:  %S6 = OpTypeStruct %uint
 // CHECK:  %S7 = OpTypeStruct %uint %uint %uint
 // CHECK:  %S8 = OpTypeStruct %uint %uint
 // CHECK:  %S9 = OpTypeStruct %uint %uint
-// CHECK: %S10 = OpTypeStruct %uint %int %uint %int
+// CHECK: %S10 = OpTypeStruct %uint
 // CHECK: %S11 = OpTypeStruct %uint %uint
 // CHECK: %S12 = OpTypeStruct %uint %uint
 // CHECK: %S13 = OpTypeStruct %uint %v4float
@@ -107,7 +103,7 @@ struct S5 {
     uint f2 : 3;
 };
 
-// Bitfield merging: type.
+// Bitfield merging: mixed signedness.
 struct S6 {
     uint f2 : 1;
      int f1 : 1;

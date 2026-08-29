@@ -33,6 +33,11 @@ line upon naming the release. Refer to previous for appropriate section names.
 - Fix a crash generating DXIL from sources containing a dynamic resource heap
   access that was discarded. Identified during development of SPIR-V support for
   [descriptor heaps](https://github.com/microsoft/DirectXShaderCompiler/pull/8517#discussion_r3752113078).
+- SPIR-V: Adjacent bitfields that differ only in signedness are now packed into
+  a single storage unit, matching DXIL, which fixes the struct size and
+  `ArrayStride` of such structs
+  [#8857](https://github.com/microsoft/DirectXShaderCompiler/issues/8857),
+  [#8470](https://github.com/microsoft/DirectXShaderCompiler/issues/8470).
 
 #### HLSL Language
 

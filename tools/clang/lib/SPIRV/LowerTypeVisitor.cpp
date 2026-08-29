@@ -1374,9 +1374,16 @@ LowerTypeVisitor::populateLayoutInformation(
     if (!previousField || !previousField->bitfield.hasValue())
       return loweredField;
 
-    // Bitfields can only be merged if they have the exact base type.
-    // (SPIR-V cannot handle mixed-types bitfields).
-    if (previousField->type != loweredField.type)
+    // A bitfield joins the previous field's storage unit only if the two have
+    // the same width. Signedness may differ: the unit keeps the lowered type
+    // of the bitfield that opened it, and accesses bitcast into it. DXIL packs
+    // these together as well. AlignmentSizeCalculator::getAlignmentAndSize
+    // repeats this decision on the AST types to emit the matching
+    // Offset/ArrayStride decorations; the two must stay equivalent.
+    const auto *previousType = dyn_cast<IntegerType>(previousField->type);
+    const auto *currentType = dyn_cast<IntegerType>(loweredField.type);
+    if (!previousType || !currentType ||
+        previousType->getBitwidth() != currentType->getBitwidth())
       return loweredField;
 
     const uint32_t basetypeSize = previousField->sizeInBytes.getValue() * 8;
