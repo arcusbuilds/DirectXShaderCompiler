@@ -20,12 +20,22 @@ struct S3 {
 };
 // CHECK-DAG: %S3 = OpTypeStruct %ulong %ushort %uint
 
+// Mixed signedness at 16-bit width: f1 opens a %ushort storage word, so
+// reading the signed f2 back bitcasts into %short before the emulated
+// shift-based extract picks arithmetic (sign-extending) shift right.
+struct S4 {
+  uint16_t f1 : 4;
+  int16_t f2 : 5;
+};
+// CHECK-DAG: %S4 = OpTypeStruct %ushort
+
 [numthreads(1, 1, 1)]
 void main() {
   uint64_t vulong;
   uint32_t vuint;
   uint16_t vushort;
   int64_t vlong;
+  int16_t vshort;
 
   S1 s1;
   vulong = s1.f1;
@@ -81,4 +91,13 @@ void main() {
 // CHECK: [[raw:%[0-9]+]] = OpLoad %uint [[ptr]]
 // CHECK: [[tmp:%[0-9]+]] = OpBitFieldUExtract %uint [[raw]] %uint_0 %uint_5
 // CHECK:                   OpStore %vuint [[tmp]]
+
+  S4 s4;
+  vshort = s4.f2;
+// CHECK: [[ptr:%[0-9]+]] = OpAccessChain %_ptr_Function_ushort %s4 %int_0
+// CHECK: [[raw:%[0-9]+]] = OpLoad %ushort [[ptr]]
+// CHECK: [[cast:%[0-9]+]] = OpBitcast %short [[raw]]
+// CHECK: [[tmp:%[0-9]+]] = OpShiftLeftLogical %short [[cast]] %uint_7
+// CHECK: [[out:%[0-9]+]] = OpShiftRightArithmetic %short [[tmp]] %uint_11
+// CHECK:                   OpStore %vshort [[out]]
 }

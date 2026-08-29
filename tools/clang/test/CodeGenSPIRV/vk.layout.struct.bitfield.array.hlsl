@@ -135,5 +135,31 @@ RWStructuredBuffer<S12> b12;
 // CHECK-DAG:                    OpMemberDecorate %S12 0 Offset 0
 // CHECK-DAG:                    OpMemberDecorate %S12 1 Offset 8
 
+// Bitfield merging: signedness. b13/b14/b15 members are packed adjacently in
+// a RWStructuredBuffer, so unlike vk.layout.struct.bitfield.hlsl's cbuffer
+// (16-byte aligned members, blind to struct size), a wrong struct size here
+// shifts ArrayStride and every later member's Offset.
+enum class E13 : uint { A = 0, B = 1 };
+struct S13 { E13 f1 : 2; uint f2 : 2; };
+RWStructuredBuffer<S13> b13;
+// CHECK-DAG:                    OpDecorate %_runtimearr_S13 ArrayStride 4
+// CHECK-DAG: %_runtimearr_S13 = OpTypeRuntimeArray %S13
+// CHECK-DAG:             %S13 = OpTypeStruct %int{{$}}
+// CHECK-DAG:                    OpMemberDecorate %S13 0 Offset 0
+
+struct S14 { bool f1 : 1; int f2 : 1; uint f3 : 1; };
+RWStructuredBuffer<S14> b14;
+// CHECK-DAG:                    OpDecorate %_runtimearr_S14 ArrayStride 4
+// CHECK-DAG: %_runtimearr_S14 = OpTypeRuntimeArray %S14
+// CHECK-DAG:             %S14 = OpTypeStruct %uint{{$}}
+// CHECK-DAG:                    OpMemberDecorate %S14 0 Offset 0
+
+struct S15 { uint64_t f1 : 33; int64_t f2 : 5; };
+RWStructuredBuffer<S15> b15;
+// CHECK-DAG:                    OpDecorate %_runtimearr_S15 ArrayStride 8
+// CHECK-DAG: %_runtimearr_S15 = OpTypeRuntimeArray %S15
+// CHECK-DAG:             %S15 = OpTypeStruct %ulong{{$}}
+// CHECK-DAG:                    OpMemberDecorate %S15 0 Offset 0
+
 [numthreads(1, 1, 1)]
 void main() { }

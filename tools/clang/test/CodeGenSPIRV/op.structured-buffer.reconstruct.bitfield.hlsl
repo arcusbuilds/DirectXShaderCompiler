@@ -22,6 +22,21 @@ struct MixedInit {
 
 RWStructuredBuffer<MixedInit> g_mixed : register(u1);
 
+// decomposeToScalars walks the AST fields of a struct being flattened (e.g.
+// for a cast) and must extract each merged bitfield with its storage unit's
+// type, not its own: `pad` forces a second storage unit so the
+// storageFieldIndex reset between units is exercised, not just the first.
+struct MixedFlat {
+   int a : 7;
+  uint b : 2;
+  float pad;
+  uint c : 3;
+   int d : 4;
+};
+
+RWStructuredBuffer<MixedFlat> g_flat : register(u2);
+RWStructuredBuffer<uint4> g_out : register(u3);
+
 [numthreads(64u, 1u, 1u)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
 
@@ -80,5 +95,23 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID) {
 // CHECK:[[ctor_m2:%[0-9]+]] = OpCompositeConstruct %MixedInit [[mem_m]]
 // CHECK:                  OpStore [[ptr_m]] [[ctor_m2]]
 	g_mixed[0] = m;
+
+// The a/b storage word is %int (a opens it); the c/d storage word is %uint
+// (c opens it). Flattening to a scalar list must extract b with %int
+// (the unit's type, not b's own %uint) and d with %uint (not d's own %int).
+// CHECK:  [[flat_ptr:%[0-9]+]] = OpAccessChain %_ptr_Uniform_MixedFlat %g_flat %int_0 %uint_0
+// CHECK: [[flat_load:%[0-9]+]] = OpLoad %MixedFlat [[flat_ptr]]
+// CHECK:   [[flat_a:%[0-9]+]] = OpCompositeExtract %int [[flat_load]] 0
+// CHECK:   [[flat_b:%[0-9]+]] = OpCompositeExtract %int [[flat_load]] 0
+// CHECK: [[flat_pad:%[0-9]+]] = OpCompositeExtract %float [[flat_load]] 1
+// CHECK:   [[flat_c:%[0-9]+]] = OpCompositeExtract %uint [[flat_load]] 2
+// CHECK:   [[flat_d:%[0-9]+]] = OpCompositeExtract %uint [[flat_load]] 2
+// CHECK:  [[flat_a_u:%[0-9]+]] = OpBitcast %uint [[flat_a]]
+// CHECK:  [[flat_b_u:%[0-9]+]] = OpBitcast %uint [[flat_b]]
+// CHECK: [[flat_pad_u:%[0-9]+]] = OpConvertFToU %uint [[flat_pad]]
+// CHECK:   [[out_ctor:%[0-9]+]] = OpCompositeConstruct %v4uint [[flat_a_u]] [[flat_b_u]] [[flat_pad_u]] [[flat_c]]
+// CHECK:    [[out_ptr:%[0-9]+]] = OpAccessChain %_ptr_Uniform_v4uint %g_out %int_0 %uint_0
+// CHECK:                  OpStore [[out_ptr]] [[out_ctor]]
+	g_out[0] = (uint4)g_flat[0];
 }
 
