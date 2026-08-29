@@ -199,7 +199,13 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
                                            SourceLocation loc,
                                            SourceRange range) {
   assert(insertPoint && "null insert point");
-  auto *instruction = new (context) SpirvLoad(resultType, loc, pointer, range);
+  // A bitfield access chain is typed after its storage unit, which may differ
+  // in signedness from the field being loaded. OpLoad must match the pointee.
+  const QualType loadType = pointer->getBitfieldInfo().hasValue() &&
+                                    !pointer->getAstResultType().isNull()
+                                ? pointer->getAstResultType()
+                                : resultType;
+  auto *instruction = new (context) SpirvLoad(loadType, loc, pointer, range);
   instruction->setStorageClass(pointer->getStorageClass());
   instruction->setLayoutRule(pointer->getLayoutRule());
   instruction->setRValue(true);
@@ -214,13 +220,13 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
       AlignmentSizeCalculator alignmentCalc(astContext, spirvOptions);
       uint32_t stride;
       std::tie(align, std::ignore) = alignmentCalc.getAlignmentAndSize(
-          resultType, pointer->getLayoutRule(), llvm::None, &stride);
+          loadType, pointer->getLayoutRule(), llvm::None, &stride);
     }
     instruction->setAlignment(align);
   }
 
   if (pointer->containsAliasComponent() &&
-      isAKindOfStructuredOrByteBuffer(resultType)) {
+      isAKindOfStructuredOrByteBuffer(loadType)) {
     instruction->setStorageClass(spv::StorageClass::Uniform);
     // Now it is a pointer to the global resource, which is lvalue.
     instruction->setRValue(false);
@@ -250,8 +256,16 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
   if (!bitfieldInfo.hasValue())
     return instruction;
 
-  return createBitFieldExtract(resultType, instruction,
-                               bitfieldInfo->offsetInBits,
+  // OpBitFieldSExtract/UExtract require Base and Result Type to be equal, so
+  // reinterpret the storage word as the field's type before extracting. The
+  // extract must happen in the field's own type: the opcode picked from it is
+  // what decides between sign- and zero-extension.
+  SpirvInstruction *base = instruction;
+  if (loadType != resultType)
+    base =
+        createUnaryOp(spv::Op::OpBitcast, resultType, instruction, loc, range);
+
+  return createBitFieldExtract(resultType, base, bitfieldInfo->offsetInBits,
                                bitfieldInfo->sizeInBits, loc, range);
 }
 

@@ -6965,22 +6965,27 @@ SpirvInstruction *SpirvEmitter::doMemberExpr(const MemberExpr *expr,
       lowerStructType(spirvOptions, lowerTypeVisitor, baseType);
   assert(spirvStructType);
 
-  const uint32_t bitfieldOffset =
-      spirvStructType->getFields()[indexAST].bitfield->offsetInBits;
-  const uint32_t bitfieldSize =
-      spirvStructType->getFields()[indexAST].bitfield->sizeInBits;
-  BitfieldInfo bitfieldInfo{bitfieldOffset, bitfieldSize};
+  const auto &fields = spirvStructType->getFields();
+  BitfieldInfo bitfieldInfo{fields[indexAST].bitfield->offsetInBits,
+                            fields[indexAST].bitfield->sizeInBits};
+
+  // A bitfield merged into a storage unit of the opposite signedness must be
+  // addressed through the unit's type; createLoad/createStore bitcast to the
+  // field's own type at the extract/insert boundary.
+  const QualType storageType = matchBitfieldStorageSignedness(
+      astContext, getBitfieldStorageType(fields, indexAST),
+      fields[indexAST].type, expr->getType());
 
   if (instr->isRValue()) {
     SpirvVariable *variable = turnIntoLValue(base->getType(), instr, loc);
     SpirvInstruction *chain = spvBuilder.createAccessChain(
-        expr->getType(), variable, indices, loc, range);
+        storageType, variable, indices, loc, range);
     chain->setBitfieldInfo(bitfieldInfo);
     return spvBuilder.createLoad(expr->getType(), chain, loc);
   }
 
   SpirvInstruction *chain =
-      spvBuilder.createAccessChain(expr->getType(), instr, indices, loc, range);
+      spvBuilder.createAccessChain(storageType, instr, indices, loc, range);
   chain->setBitfieldInfo(bitfieldInfo);
   return chain;
 }
