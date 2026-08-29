@@ -1688,5 +1688,34 @@ void forEachSpirvField(
   }
 }
 
+const SpirvType *
+getBitfieldStorageType(llvm::ArrayRef<StructType::FieldInfo> fields,
+                       uint32_t index) {
+  assert(index < fields.size());
+  uint32_t first = index;
+  while (first > 0 && fields[first - 1].fieldIndex == fields[index].fieldIndex)
+    --first;
+  return fields[first].type;
+}
+
+QualType matchBitfieldStorageSignedness(ASTContext &astContext,
+                                        const SpirvType *storage,
+                                        const SpirvType *loweredField,
+                                        QualType fieldType) {
+  // SpirvContext uniques types, so pointer equality is an exact match. Compare
+  // the lowered types: the AST signedness of a field is not a reliable proxy
+  // (every enum lowers to a signed 32-bit int whatever its underlying type).
+  if (storage == loweredField)
+    return fieldType;
+  const auto *storageInt = dyn_cast<spirv::IntegerType>(storage);
+  if (!storageInt)
+    return fieldType;
+  QualType result = astContext.getIntTypeForBitwidth(storageInt->getBitwidth(),
+                                                     storageInt->isSignedInt());
+  assert(!result.isNull() &&
+         "no builtin integer type for the bitfield storage unit's width");
+  return result;
+}
+
 } // namespace spirv
 } // namespace clang

@@ -428,6 +428,30 @@ void forEachSpirvField(
                        const StructType::FieldInfo &field)>
         operation,
     bool includeMerged = false);
+
+/// Returns the lowered type of the storage unit backing the bitfield at
+/// \p index.
+///
+/// Bitfields merged into one storage unit are adjacent in \p fields and share
+/// a fieldIndex; the unit's type is the first such field's type (that is the
+/// one EmitVisitor emits into OpTypeStruct). Returns fields[index].type
+/// unchanged for a field that begins its own unit.
+const SpirvType *
+getBitfieldStorageType(llvm::ArrayRef<StructType::FieldInfo> fields,
+                       uint32_t index);
+
+/// Returns the AST type to address a bitfield's storage unit with.
+///
+/// A bitfield can be merged into a unit of the opposite signedness, in which
+/// case it must be accessed through the unit's type and bitcast at the
+/// extract/insert boundary. \p storage is the unit's lowered type and
+/// \p loweredField the lowered type of the field itself; \p fieldType is
+/// returned unchanged when they already match, so callers can test the result
+/// against \p fieldType to decide whether an OpBitcast is required.
+QualType matchBitfieldStorageSignedness(ASTContext &astContext,
+                                        const SpirvType *storage,
+                                        const SpirvType *loweredField,
+                                        QualType fieldType);
 } // namespace spirv
 } // namespace clang
 

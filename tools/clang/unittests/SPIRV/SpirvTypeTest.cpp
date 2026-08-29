@@ -9,6 +9,7 @@
 
 #include "clang/SPIRV/SpirvType.h"
 #include "SpirvTestBase.h"
+#include "clang/SPIRV/AstTypeProbe.h"
 
 using namespace clang::spirv;
 
@@ -167,5 +168,54 @@ TEST_F(SpirvTypeTest, FunctionType) {
 }
 
 // TODO: Add tests for HybridTypes.
+
+TEST_F(SpirvTypeTest, BitfieldStorageTypeFirstFieldOfGroupIsItsOwnStorage) {
+  // fields = [ {int,  idx 0}, {uint, idx 0}, {uint, idx 1} ]
+  // getBitfieldStorageType(fields, 0) == the int type.
+  auto &spvCtx = getSpirvContext();
+  const auto *intType = spvCtx.getSIntType(32);
+  const auto *uintType = spvCtx.getUIntType(32);
+
+  StructType::FieldInfo field0(intType, /* fieldIndex */ 0, "f0");
+  StructType::FieldInfo field1(uintType, /* fieldIndex */ 0, "f1");
+  StructType::FieldInfo field2(uintType, /* fieldIndex */ 1, "f2");
+
+  llvm::SmallVector<StructType::FieldInfo, 3> fields = {field0, field1, field2};
+
+  const auto *storageType = getBitfieldStorageType(fields, 0);
+  EXPECT_EQ(storageType, intType);
+}
+
+TEST_F(SpirvTypeTest, BitfieldStorageTypeMergedFieldWalksBackToGroupStart) {
+  // Same array: getBitfieldStorageType(fields, 1) == the int type, not uint.
+  auto &spvCtx = getSpirvContext();
+  const auto *intType = spvCtx.getSIntType(32);
+  const auto *uintType = spvCtx.getUIntType(32);
+
+  StructType::FieldInfo field0(intType, /* fieldIndex */ 0, "f0");
+  StructType::FieldInfo field1(uintType, /* fieldIndex */ 0, "f1");
+  StructType::FieldInfo field2(uintType, /* fieldIndex */ 1, "f2");
+
+  llvm::SmallVector<StructType::FieldInfo, 3> fields = {field0, field1, field2};
+
+  const auto *storageType = getBitfieldStorageType(fields, 1);
+  EXPECT_EQ(storageType, intType);
+}
+
+TEST_F(SpirvTypeTest, BitfieldStorageTypeNewGroupDoesNotWalkPastItsStart) {
+  // Same array: getBitfieldStorageType(fields, 2) == the uint type.
+  auto &spvCtx = getSpirvContext();
+  const auto *intType = spvCtx.getSIntType(32);
+  const auto *uintType = spvCtx.getUIntType(32);
+
+  StructType::FieldInfo field0(intType, /* fieldIndex */ 0, "f0");
+  StructType::FieldInfo field1(uintType, /* fieldIndex */ 0, "f1");
+  StructType::FieldInfo field2(uintType, /* fieldIndex */ 1, "f2");
+
+  llvm::SmallVector<StructType::FieldInfo, 3> fields = {field0, field1, field2};
+
+  const auto *storageType = getBitfieldStorageType(fields, 2);
+  EXPECT_EQ(storageType, uintType);
+}
 
 } // anonymous namespace
