@@ -327,11 +327,22 @@ SpirvStore *SpirvBuilder::createStore(SpirvInstruction *address,
     lowerTypeVisitor.visitInstruction(value);
     context.addToInstructionsWithLoweredType(value);
 
-    auto *base = createLoad(value->getResultType(), address, loc, range);
-    source = createBitFieldInsert(/*QualType*/ {}, base, value,
+    // The pointer is typed after the bitfield's storage unit, which may differ
+    // in signedness from the value being stored. Load and insert in the unit's
+    // type, reinterpreting the value into it.
+    const SpirvType *storageType = lowerTypeVisitor.lowerType(
+        address->getAstResultType(), address->getLayoutRule(), llvm::None, loc);
+
+    auto *base = createLoad(storageType, address, loc, range);
+
+    SpirvInstruction *insert = value;
+    if (storageType != value->getResultType())
+      insert = createUnaryOp(spv::Op::OpBitcast, storageType, value, loc);
+
+    source = createBitFieldInsert(/*QualType*/ {}, base, insert,
                                   bitfieldInfo->offsetInBits,
                                   bitfieldInfo->sizeInBits, loc, range);
-    source->setResultType(value->getResultType());
+    source->setResultType(storageType);
   }
 
   auto *instruction =
