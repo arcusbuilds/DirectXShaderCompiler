@@ -16845,29 +16845,51 @@ SpirvEmitter::decomposeToScalars(SpirvInstruction *inst) {
     type = lowerTypeVisitor.lowerType(resultType, inst->getLayoutRule(), false,
                                       inst->getSourceLocation());
 
-    // Merged bitfields all report the same SPIR-V field index; the storage
-    // unit's type is the one the first field of the group was extracted with.
+    // Merged bitfields all report the same SPIR-V field index. The storage unit
+    // is extracted once, with the type of the field that opened it, and each
+    // AST bitfield is then bit-extracted out of it: one scalar per AST field.
     uint32_t storageFieldIndex = std::numeric_limits<uint32_t>::max();
-    QualType storageFieldType;
+    const SpirvType *storageSpirvType = nullptr;
+    SpirvInstruction *storage = nullptr;
 
     forEachSpirvField(
         recordType, dyn_cast<StructType>(type),
-        [this, inst, &result, &storageFieldIndex,
-         &storageFieldType](size_t spirvFieldIndex, const QualType &fieldType,
-                            const StructType::FieldInfo &fieldInfo) {
+        [this, inst, &result, &storageFieldIndex, &storageSpirvType,
+         &storage](size_t spirvFieldIndex, const QualType &fieldType,
+                   const StructType::FieldInfo &fieldInfo) {
           if (fieldInfo.fieldIndex != storageFieldIndex) {
             storageFieldIndex = fieldInfo.fieldIndex;
-            storageFieldType = fieldType;
-          }
-          auto *field = spvBuilder.createCompositeExtract(
-              storageFieldType, inst, {fieldInfo.fieldIndex},
-              inst->getSourceLocation());
-          field->setLayoutRule(inst->getLayoutRule());
-          auto decomposedField = decomposeToScalars(field);
+            storageSpirvType = fieldInfo.type;
+            storage = spvBuilder.createCompositeExtract(
+                fieldType, inst, {fieldInfo.fieldIndex},
+                inst->getSourceLocation());
+            storage->setLayoutRule(inst->getLayoutRule());
 
-          // See how we can improve the performance by avoiding this copy.
-          result.insert(result.end(), decomposedField.begin(),
-                        decomposedField.end());
+            if (!fieldInfo.bitfield.hasValue()) {
+              auto decomposedField = decomposeToScalars(storage);
+
+              // See how we can improve the performance by avoiding this copy.
+              result.insert(result.end(), decomposedField.begin(),
+                            decomposedField.end());
+              return true;
+            }
+          }
+
+          // OpBitFieldSExtract/UExtract require Base and Result Type to be
+          // equal, and the opcode is picked from the result type, so the
+          // extract must happen in the field's own type: reinterpret the
+          // storage unit when the two differ in signedness.
+          assert(fieldInfo.bitfield.hasValue());
+          SpirvInstruction *base = storage;
+          if (fieldInfo.type != storageSpirvType)
+            base = spvBuilder.createUnaryOp(spv::Op::OpBitcast, fieldType,
+                                            storage, inst->getSourceLocation());
+
+          auto *field = spvBuilder.createBitFieldExtract(
+              fieldType, base, fieldInfo.bitfield->offsetInBits,
+              fieldInfo.bitfield->sizeInBits, inst->getSourceLocation(), {});
+          field->setLayoutRule(inst->getLayoutRule());
+          result.push_back(field);
           return true;
         },
         true);
@@ -16954,14 +16976,37 @@ SpirvEmitter::generateFromScalars(QualType type,
     const SpirvType *spirvType =
         lowerTypeVisitor.lowerType(type, layoutRule, false, sourceLocation);
 
-    forEachSpirvField(recordType, dyn_cast<StructType>(spirvType),
-                      [this, &elements, &scalars, layoutRule](
-                          size_t spirvFieldIndex, const QualType &fieldType,
-                          const StructType::FieldInfo &fieldInfo) {
-                        elements.push_back(generateFromScalars(
-                            fieldType, scalars, layoutRule));
-                        return true;
-                      });
+    // Mirror of decomposeToScalars: the scalar list holds one value per AST
+    // field, so bitfields merged into one storage unit are consumed one by one
+    // and inserted into the unit opened by the first field of the group.
+    uint32_t storageFieldIndex = std::numeric_limits<uint32_t>::max();
+    QualType storageFieldType;
+
+    forEachSpirvField(
+        recordType, dyn_cast<StructType>(spirvType),
+        [this, &elements, &scalars, layoutRule, sourceLocation,
+         &storageFieldIndex,
+         &storageFieldType](size_t spirvFieldIndex, const QualType &fieldType,
+                            const StructType::FieldInfo &fieldInfo) {
+          SpirvInstruction *value =
+              generateFromScalars(fieldType, scalars, layoutRule);
+
+          if (fieldInfo.fieldIndex != storageFieldIndex) {
+            storageFieldIndex = fieldInfo.fieldIndex;
+            storageFieldType = fieldType;
+            elements.push_back(value);
+            return true;
+          }
+
+          assert(fieldInfo.bitfield.hasValue());
+          elements.back() = spvBuilder.createBitFieldInsert(
+              storageFieldType, elements.back(), value,
+              fieldInfo.bitfield->offsetInBits, fieldInfo.bitfield->sizeInBits,
+              sourceLocation, {});
+          elements.back()->setLayoutRule(layoutRule);
+          return true;
+        },
+        /*includeMerged=*/true);
     SpirvInstruction *result =
         spvBuilder.createCompositeConstruct(type, elements, sourceLocation);
     result->setLayoutRule(layoutRule);

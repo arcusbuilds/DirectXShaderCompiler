@@ -158,11 +158,12 @@ void main() {
   s5.f2 = 9;
 // CHECK:   [[ptr:%[0-9]+]] = OpAccessChain %_ptr_Function_ushort %s5 %int_0
 // CHECK:   [[tmp:%[0-9]+]] = OpLoad %ushort [[ptr]]
-// CHECK:   [[val:%[0-9]+]] = OpBitcast %ushort %short_9
 //                                                         0xfe0f
 // CHECK:   [[dst:%[0-9]+]] = OpBitwiseAnd %ushort [[tmp]] %ushort_65039
-// CHECK:   [[val2:%[0-9]+]] = OpBitcast %ushort [[val]]
-// CHECK:   [[tmp:%[0-9]+]] = OpShiftLeftLogical %ushort [[val2]] %uint_4
+//         The emulated insert reinterprets the value into the storage unit's
+//         type itself, so the signedness mismatch costs a single bitcast.
+// CHECK:   [[val:%[0-9]+]] = OpBitcast %ushort %short_9
+// CHECK:   [[tmp:%[0-9]+]] = OpShiftLeftLogical %ushort [[val]] %uint_4
 //                                                         0x01f0
 // CHECK:   [[src:%[0-9]+]] = OpBitwiseAnd %ushort [[tmp]] %ushort_496
 // CHECK:   [[mix:%[0-9]+]] = OpBitwiseOr %ushort [[dst]] [[src]]

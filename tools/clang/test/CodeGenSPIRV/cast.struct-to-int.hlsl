@@ -75,20 +75,26 @@ void main()
 // CHECK-DAG: [[I0:%[^ ]*]] = OpConstant [[INT]] 0
 // CHECK-DAG: [[U0:%[^ ]*]] = OpConstant [[UINT]] 0
 // CHECK-DAG: [[U8:%[^ ]*]] = OpConstant [[UINT]] 8
+// CHECK-DAG: [[U16:%[^ ]*]] = OpConstant [[UINT]] 16
+// CHECK-DAG: [[U24:%[^ ]*]] = OpConstant [[UINT]] 24
 // CHECK-DAG: [[U255:%[^ ]*]] = OpConstant [[UINT]] 255
 // CHECK-DAG: [[U3:%[^ ]*]] = OpConstant [[UINT]] 3
 // CHECK-DAG: [[ULONG:%[^ ]*]] = OpTypeInt 64 0
 
     buf[0] = (uint) colors;
+// The flattened value is the first bitfield, colors.rgba1.R, not the storage
+// word the whole of rgba1 is packed into.
 // CHECK: [[COLORS:%[^ ]*]] = OpLoad [[TWOCOLORS]]
 // CHECK: [[COLORS0:%[^ ]*]] = OpCompositeExtract [[COLORRGBA]] [[COLORS]] 0
-// CHECK: [[COLORS00:%[^ ]*]] = OpCompositeExtract [[UINT]] [[COLORS0]] 0
+// CHECK: [[COLORS0W:%[^ ]*]] = OpCompositeExtract [[UINT]] [[COLORS0]] 0
+// CHECK: [[COLORS00:%[^ ]*]] = OpBitFieldUExtract [[UINT]] [[COLORS0W]] [[U0]] [[U8]]
 // CHECK: [[BUF00:%[^ ]*]] = OpAccessChain %{{[^ ]*}} [[BUF]] [[I0]] [[U0]]
 // CHECK: OpStore [[BUF00]] [[COLORS00]]
 
     buf[0] -= (uint) rgb;
 // CHECK: [[RGB:%[^ ]*]] = OpLoad [[COLORRGB]]
-// CHECK: [[RGB0:%[^ ]*]] = OpCompositeExtract [[UINT]] [[RGB]] 0
+// CHECK: [[RGBW:%[^ ]*]] = OpCompositeExtract [[UINT]] [[RGB]] 0
+// CHECK: [[RGB0:%[^ ]*]] = OpBitFieldUExtract [[UINT]] [[RGBW]] [[U0]] [[U8]]
 // CHECK: [[BUF00_0:%[^ ]*]] = OpAccessChain %{{[^ ]*}} [[BUF]] [[I0]] [[U0]]
 // CHECK: [[V1:%[^ ]*]] = OpLoad [[UINT]] [[BUF00_0]]
 // CHECK: [[V2:%[^ ]*]] = OpISub [[UINT]] [[V1]] [[RGB0]]
@@ -114,11 +120,13 @@ void main()
     vbuf[0] = (Vectors) colors;
 // CHECK: [[c0:%[^ ]*]] = OpLoad {{%[^ ]*}} %colors
 // CHECK: [[c0_0:%[^ ]+]] = OpCompositeExtract %ColorRGBA [[c0]] 0
-// The entire bit container extracted for each bitfield.
-// CHECK: [[c0_0_0:%[^ ]*]] = OpCompositeExtract %uint [[c0_0]] 0
-// CHECK: [[c0_0_1:%[^ ]*]] = OpCompositeExtract %uint [[c0_0]] 0
-// CHECK: [[c0_0_2:%[^ ]*]] = OpCompositeExtract %uint [[c0_0]] 0
-// CHECK: [[c0_0_3:%[^ ]*]] = OpCompositeExtract %uint [[c0_0]] 0
+// The bit container is extracted once, then each bitfield is extracted out of
+// it: the four scalars are R, G, B, A rather than four copies of the word.
+// CHECK: [[c0_0_w:%[^ ]*]] = OpCompositeExtract %uint [[c0_0]] 0
+// CHECK: [[c0_0_0:%[^ ]*]] = OpBitFieldUExtract %uint [[c0_0_w]] [[U0]] [[U8]]
+// CHECK: [[c0_0_1:%[^ ]*]] = OpBitFieldUExtract %uint [[c0_0_w]] [[U8]] [[U8]]
+// CHECK: [[c0_0_2:%[^ ]*]] = OpBitFieldUExtract %uint [[c0_0_w]] [[U16]] [[U8]]
+// CHECK: [[c0_0_3:%[^ ]*]] = OpBitFieldUExtract %uint [[c0_0_w]] [[U24]] [[U8]]
 // CHECK: [[v0:%[^ ]*]] = OpCompositeConstruct %v2uint [[c0_0_0]] [[c0_0_1]]
 // CHECK: [[v1:%[^ ]*]] = OpCompositeConstruct %v2uint [[c0_0_2]] [[c0_0_3]]
 // CHECK: [[v:%[^ ]*]] = OpCompositeConstruct %Vectors_0 [[v0]] [[v1]]

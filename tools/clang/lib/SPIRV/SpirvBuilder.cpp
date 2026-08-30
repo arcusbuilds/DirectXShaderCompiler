@@ -329,17 +329,13 @@ SpirvStore *SpirvBuilder::createStore(SpirvInstruction *address,
 
     // The pointer is typed after the bitfield's storage unit, which may differ
     // in signedness from the value being stored. Load and insert in the unit's
-    // type, reinterpreting the value into it.
+    // type; createBitFieldInsert reinterprets the value into it.
     const SpirvType *storageType = lowerTypeVisitor.lowerType(
         address->getAstResultType(), address->getLayoutRule(), llvm::None, loc);
 
     auto *base = createLoad(storageType, address, loc, range);
 
-    SpirvInstruction *insert = value;
-    if (storageType != value->getResultType())
-      insert = createUnaryOp(spv::Op::OpBitcast, storageType, value, loc);
-
-    source = createBitFieldInsert(/*QualType*/ {}, base, insert,
+    source = createBitFieldInsert(/*QualType*/ {}, base, value,
                                   bitfieldInfo->offsetInBits,
                                   bitfieldInfo->sizeInBits, loc, range);
     source->setResultType(storageType);
@@ -1103,9 +1099,37 @@ SpirvBuilder::createBitFieldInsert(QualType resultType, SpirvInstruction *base,
                                        spirvOptions.enable16BitTypes);
   }
 
+  // The emulated path already bitcasts `insert` into the result type
+  // unconditionally, so it needs no help here.
   if (bitwidth != 32)
     return createEmulatedBitFieldInsert(resultType, bitwidth, base, insert,
                                         bitOffset, bitCount, loc, range);
+
+  // OpBitFieldInsert requires Base, Insert and Result Type to be equal. `base`
+  // is the bitfield's storage unit, which keeps the type of the field that
+  // opened it and so may differ in signedness from the field being inserted:
+  // reinterpret the value into the unit's type. The comparison is on the
+  // lowered types, so that sugar (a typedef of the storage type) does not
+  // produce a no-op bitcast.
+  LowerTypeVisitor lowerTypeVisitor(astContext, context, spirvOptions, *this);
+  auto loweredTypeOf = [&](SpirvInstruction *instr,
+                           QualType astType) -> const SpirvType * {
+    if (const SpirvType *type = instr->getResultType())
+      return type;
+    if (astType == QualType({}))
+      return nullptr;
+    return lowerTypeVisitor.lowerType(astType, instr->getLayoutRule(),
+                                      llvm::None, loc);
+  };
+  const SpirvType *storageType = loweredTypeOf(base, resultType);
+  const SpirvType *insertType =
+      loweredTypeOf(insert, insert->getAstResultType());
+  if (storageType && insertType && storageType != insertType) {
+    insert =
+        resultType == QualType({})
+            ? createUnaryOp(spv::Op::OpBitcast, storageType, insert, loc)
+            : createUnaryOp(spv::Op::OpBitcast, resultType, insert, loc, range);
+  }
 
   auto *insertOffset =
       getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, bitOffset));
