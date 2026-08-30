@@ -15503,6 +15503,33 @@ static bool IsUsageAttributeCompatible(AttributeList::Kind kind, bool &usageIn,
   return true;
 }
 
+#ifdef ENABLE_SPIRV_CODEGEN
+// Returns true if the type, or any struct nested inside it (as a member or as
+// a base class), declares a boolean bitfield. Array types are looked through.
+static bool containsBooleanBitfield(QualType type) {
+  while (const ArrayType *arrayType = type->getAsArrayTypeUnsafe())
+    type = arrayType->getElementType();
+
+  const RecordType *recordType = type->getAs<RecordType>();
+  if (!recordType)
+    return false;
+
+  const RecordDecl *decl = recordType->getDecl();
+  if (const auto *cxxDecl = dyn_cast<CXXRecordDecl>(decl))
+    if (cxxDecl->hasDefinition())
+      for (const CXXBaseSpecifier &base : cxxDecl->bases())
+        if (containsBooleanBitfield(base.getType()))
+          return true;
+
+  for (const FieldDecl *field : decl->fields())
+    if (field->isBitField() ? field->getType()->isBooleanType()
+                            : containsBooleanBitfield(field->getType()))
+      return true;
+
+  return false;
+}
+#endif // ENABLE_SPIRV_CODEGEN
+
 // Diagnose valid/invalid modifiers for HLSL.
 bool Sema::DiagnoseHLSLDecl(Declarator &D, DeclContext *DC, Expr *BitWidth,
                             TypeSourceInfo *TInfo, bool isParameter) {
@@ -16107,17 +16134,11 @@ bool Sema::DiagnoseHLSLDecl(Declarator &D, DeclContext *DC, Expr *BitWidth,
         if (const auto *AT = T->getAsArrayTypeUnsafe())
           T = AT->getElementType();
 
-        if (const RecordType *RT = T->getAs<RecordType>()) {
-          const RecordDecl *RD = RT->getDecl();
-          for (const FieldDecl *FD : RD->fields()) {
-            if (FD->isBitField() && FD->getType()->isBooleanType()) {
-              Diag(D.getIdentifierLoc(),
-                   diag::err_spirv_boolean_bitfield_in_type)
-                  << T;
-              D.setInvalidType();
-              return false;
-            }
-          }
+        if (containsBooleanBitfield(T)) {
+          Diag(D.getIdentifierLoc(), diag::err_spirv_boolean_bitfield_in_type)
+              << T;
+          D.setInvalidType();
+          return false;
         }
       }
     }
