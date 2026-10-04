@@ -3934,6 +3934,10 @@ SpirvEmitter::processFlatConversion(const QualType type,
                                     SpirvInstruction *initInstr,
                                     SourceLocation srcLoc, SourceRange range) {
 
+  QualType sourceValueType = initInstr->getAstResultType();
+  if (hlsl::IsHLSLResourceType(sourceValueType))
+    sourceValueType = hlsl::GetHLSLResourceResultType(sourceValueType);
+
   // If the same literal is used in multiple instructions, then the literal
   // visitor may not be able to pick the correct type for the literal. That
   // happens when say one instruction uses the literal as a float and another
@@ -3954,8 +3958,11 @@ SpirvEmitter::processFlatConversion(const QualType type,
       initInstr->setAstResultType(astContext.UnsignedLongLongTy);
   }
 
-  // Decompose `initInstr`.
-  std::vector<SpirvInstruction *> flatValues = decomposeToScalars(initInstr);
+  // Same-type copies consume one scalar per storage unit, including bitfields.
+  const bool includeMergedBitfields =
+      !astContext.hasSameUnqualifiedType(type, sourceValueType);
+  std::vector<SpirvInstruction *> flatValues =
+      decomposeToScalars(initInstr, includeMergedBitfields);
 
   if (flatValues.size() == 1) {
     return splatScalarToGenerate(type, flatValues[0], SpirvLayoutRule::Void);
@@ -6976,22 +6983,32 @@ SpirvInstruction *SpirvEmitter::doMemberExpr(const MemberExpr *expr,
       lowerStructType(spirvOptions, lowerTypeVisitor, baseType);
   assert(spirvStructType);
 
-  const uint32_t bitfieldOffset =
-      spirvStructType->getFields()[indexAST].bitfield->offsetInBits;
-  const uint32_t bitfieldSize =
-      spirvStructType->getFields()[indexAST].bitfield->sizeInBits;
-  BitfieldInfo bitfieldInfo{bitfieldOffset, bitfieldSize};
+  const auto &fields = spirvStructType->getFields();
+  BitfieldInfo bitfieldInfo{fields[indexAST].bitfield->offsetInBits,
+                            fields[indexAST].bitfield->sizeInBits};
+
+  // Merged fields address the storage type of the first field in their unit.
+  uint32_t storageIndex = indexAST;
+  while (storageIndex > 0 &&
+         fields[storageIndex - 1].fieldIndex == fields[indexAST].fieldIndex)
+    --storageIndex;
+  QualType storageType = expr->getType();
+  if (fields[storageIndex].type != fields[indexAST].type) {
+    const auto *integerType = cast<IntegerType>(fields[storageIndex].type);
+    storageType = astContext.getIntTypeForBitwidth(integerType->getBitwidth(),
+                                                   integerType->isSignedInt());
+  }
 
   if (instr->isRValue()) {
     SpirvVariable *variable = turnIntoLValue(base->getType(), instr, loc);
     SpirvInstruction *chain = spvBuilder.createAccessChain(
-        expr->getType(), variable, indices, loc, range);
+        storageType, variable, indices, loc, range);
     chain->setBitfieldInfo(bitfieldInfo);
     return spvBuilder.createLoad(expr->getType(), chain, loc);
   }
 
   SpirvInstruction *chain =
-      spvBuilder.createAccessChain(expr->getType(), instr, indices, loc, range);
+      spvBuilder.createAccessChain(storageType, instr, indices, loc, range);
   chain->setBitfieldInfo(bitfieldInfo);
   return chain;
 }
@@ -16812,7 +16829,8 @@ SpirvEmitter::doUnaryExprOrTypeTraitExpr(const UnaryExprOrTypeTraitExpr *expr) {
 }
 
 std::vector<SpirvInstruction *>
-SpirvEmitter::decomposeToScalars(SpirvInstruction *inst) {
+SpirvEmitter::decomposeToScalars(SpirvInstruction *inst,
+                                 bool includeMergedBitfields) {
   QualType elementType;
   uint32_t elementCount = 0;
   uint32_t numOfRows = 0;
@@ -16857,7 +16875,8 @@ SpirvEmitter::decomposeToScalars(SpirvInstruction *inst) {
       auto *element = spvBuilder.createCompositeExtract(
           elementType, inst, {i}, inst->getSourceLocation());
       element->setLayoutRule(inst->getLayoutRule());
-      auto decomposedElement = decomposeToScalars(element);
+      auto decomposedElement =
+          decomposeToScalars(element, includeMergedBitfields);
 
       // See how we can improve the performance by avoiding this copy.
       result.insert(result.end(), decomposedElement.begin(),
@@ -16875,22 +16894,33 @@ SpirvEmitter::decomposeToScalars(SpirvInstruction *inst) {
     type = lowerTypeVisitor.lowerType(resultType, inst->getLayoutRule(), false,
                                       inst->getSourceLocation());
 
+    // Composite extracts use the storage unit's type, including merged fields.
+    uint32_t storageFieldIndex = 0;
+    QualType storageFieldType;
+
     forEachSpirvField(
         recordType, dyn_cast<StructType>(type),
-        [this, inst, &result](size_t spirvFieldIndex, const QualType &fieldType,
-                              const StructType::FieldInfo &fieldInfo) {
+        [this, inst, &result, includeMergedBitfields, &storageFieldIndex,
+         &storageFieldType](size_t spirvFieldIndex, const QualType &fieldType,
+                            const StructType::FieldInfo &fieldInfo) {
+          if (storageFieldType.isNull() ||
+              fieldInfo.fieldIndex != storageFieldIndex) {
+            storageFieldIndex = fieldInfo.fieldIndex;
+            storageFieldType = fieldType;
+          }
           auto *field = spvBuilder.createCompositeExtract(
-              fieldType, inst, {fieldInfo.fieldIndex},
+              storageFieldType, inst, {fieldInfo.fieldIndex},
               inst->getSourceLocation());
           field->setLayoutRule(inst->getLayoutRule());
-          auto decomposedField = decomposeToScalars(field);
+          auto decomposedField =
+              decomposeToScalars(field, includeMergedBitfields);
 
           // See how we can improve the performance by avoiding this copy.
           result.insert(result.end(), decomposedField.begin(),
                         decomposedField.end());
           return true;
         },
-        true);
+        includeMergedBitfields);
     return result;
   }
 

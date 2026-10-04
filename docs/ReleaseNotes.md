@@ -65,6 +65,11 @@ line upon naming the release. Refer to previous for appropriate section names.
 
 #### Bug Fixes
 
+- SPIR-V: Adjacent bitfields that differ only in signedness are now packed into
+  a single storage unit, matching DXIL, which fixes the struct size and
+  `ArrayStride` of such structs
+  [#8857](https://github.com/microsoft/DirectXShaderCompiler/issues/8857),
+  [#8470](https://github.com/microsoft/DirectXShaderCompiler/issues/8470).
 - Fixed an optimizer crash when scalarizing an out-of-bounds vector access
   [#8940](https://github.com/microsoft/DirectXShaderCompiler/issues/8940).
 

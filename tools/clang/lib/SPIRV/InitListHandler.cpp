@@ -452,11 +452,14 @@ InitListHandler::createInitForStructType(QualType type, SourceLocation srcLoc,
         }
 
         // For the remaining bitfields, we need to insert them into the existing
-        // container, which is the last element in `fields`.
+        // container, which is the last element in `fields`. The container has
+        // the storage unit's type, which may differ in signedness from this
+        // field; createBitFieldInsert reinterprets the value into it.
         assert(fields.size() == fieldInfo.fieldIndex + 1);
         fields.back() = spvBuilder.createBitFieldInsert(
-            fieldType, fields.back(), init, fieldInfo.bitfield->offsetInBits,
-            fieldInfo.bitfield->sizeInBits, srcLoc, range);
+            fields.back()->getAstResultType(), fields.back(), init,
+            fieldInfo.bitfield->offsetInBits, fieldInfo.bitfield->sizeInBits,
+            srcLoc, range);
         return true;
       },
       true);

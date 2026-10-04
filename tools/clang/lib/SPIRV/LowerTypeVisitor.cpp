@@ -1367,16 +1367,20 @@ LowerTypeVisitor::populateLayoutInformation(
       }
     }
 
-    if (!currentField->bitfield.hasValue())
+    // Explicit offsets start a storage unit even without layout decorations.
+    if (!currentField->bitfield.hasValue() || currentField->vkOffsetAttr)
       return loweredField;
 
     // Previous field is a full type, cannot merge.
     if (!previousField || !previousField->bitfield.hasValue())
       return loweredField;
 
-    // Bitfields can only be merged if they have the exact base type.
-    // (SPIR-V cannot handle mixed-types bitfields).
-    if (previousField->type != loweredField.type)
+    // Merge equal-width integer fields, preserving the first field's type.
+    // AlignmentSizeCalculator must make the same layout decision.
+    const auto *previousType = dyn_cast<IntegerType>(previousField->type);
+    const auto *currentType = dyn_cast<IntegerType>(loweredField.type);
+    if (!previousType || !currentType ||
+        previousType->getBitwidth() != currentType->getBitwidth())
       return loweredField;
 
     const uint32_t basetypeSize = previousField->sizeInBytes.getValue() * 8;

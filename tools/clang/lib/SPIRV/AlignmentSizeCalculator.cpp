@@ -117,8 +117,14 @@ std::pair<uint32_t, uint32_t> AlignmentSizeCalculator::getAlignmentAndSize(
       if (!field->isBitField() || !lastField->isBitField())
         break;
 
-      // Not the same type as the previous bitfield. Ignoring.
-      if (lastField->getType() != field->getType())
+      // Keep this merge decision consistent with LowerTypeVisitor.
+      if (field->hasAttr<VKOffsetAttr>())
+        break;
+
+      if (getElementSpirvBitwidth(astContext, lastField->getType(),
+                                  spvOptions.enable16BitTypes) !=
+          getElementSpirvBitwidth(astContext, field->getType(),
+                                  spvOptions.enable16BitTypes))
         break;
 
       // Not enough room left to fit this bitfield. Starting a new slot.

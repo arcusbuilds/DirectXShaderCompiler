@@ -55,14 +55,15 @@ void main() : A {
 // CHECK:     [[insert_4:%[0-9]+]] = OpBitFieldInsert %uint [[load_4]] %uint_1 %uint_0 %uint_1
 // CHECK:     OpStore [[ptr_4]] [[insert_4]]
   s3.f1 = 1;
-// CHECK:     [[ptr_5:%[0-9]+]] = OpAccessChain %_ptr_Function_int %s3 %int_1
-// CHECK:     [[load_5:%[0-9]+]] = OpLoad %int [[ptr_5]]
-// CHECK:     [[insert_5:%[0-9]+]] = OpBitFieldInsert %int [[load_5]] %int_0 %uint_0 %uint_1
+// CHECK:     [[ptr_5:%[0-9]+]] = OpAccessChain %_ptr_Function_uint %s3 %int_0
+// CHECK:     [[load_5:%[0-9]+]] = OpLoad %uint [[ptr_5]]
+// CHECK:     [[s3f2_val:%[0-9]+]] = OpBitcast %uint %int_0
+// CHECK:     [[insert_5:%[0-9]+]] = OpBitFieldInsert %uint [[load_5]] [[s3f2_val]] %uint_1 %uint_1
 // CHECK:     OpStore [[ptr_5]] [[insert_5]]
   s3.f2 = 0;
-// CHECK:     [[ptr_6:%[0-9]+]] = OpAccessChain %_ptr_Function_uint %s3 %int_2
+// CHECK:     [[ptr_6:%[0-9]+]] = OpAccessChain %_ptr_Function_uint %s3 %int_0
 // CHECK:     [[load_6:%[0-9]+]] = OpLoad %uint [[ptr_6]]
-// CHECK:     [[insert_6:%[0-9]+]] = OpBitFieldInsert %uint [[load_6]] %uint_1 %uint_0 %uint_1
+// CHECK:     [[insert_6:%[0-9]+]] = OpBitFieldInsert %uint [[load_6]] %uint_1 %uint_2 %uint_1
 // CHECK:     OpStore [[ptr_6]] [[insert_6]]
   s3.f3 = 1;
 
@@ -70,9 +71,10 @@ void main() : A {
 // CHECK:     [[load_7:%[0-9]+]] = OpLoad %uint [[ptr_7]]
 // CHECK:     [[s2f4_extract:%[0-9]+]] = OpBitFieldUExtract %uint [[load_7]] %uint_12 %uint_1
 // CHECK:     [[s2f4_sext:%[0-9]+]] = OpBitcast %int [[s2f4_extract]]
-// CHECK:     [[ptr_8:%[0-9]+]] = OpAccessChain %_ptr_Function_int %s3 %int_1
-// CHECK:     [[load_8:%[0-9]+]] = OpLoad %int [[ptr_8]]
-// CHECK:     [[insert_7:%[0-9]+]] = OpBitFieldInsert %int [[load_8]] [[s2f4_sext]] %uint_0 %uint_1
+// CHECK:     [[ptr_8:%[0-9]+]] = OpAccessChain %_ptr_Function_uint %s3 %int_0
+// CHECK:     [[load_8:%[0-9]+]] = OpLoad %uint [[ptr_8]]
+// CHECK:     [[s3f2_val_0:%[0-9]+]] = OpBitcast %uint [[s2f4_sext]]
+// CHECK:     [[insert_7:%[0-9]+]] = OpBitFieldInsert %uint [[load_8]] [[s3f2_val_0]] %uint_1 %uint_1
 // CHECK:     OpStore [[ptr_8]] [[insert_7]]
   s3.f2 = s2.f4;
 }

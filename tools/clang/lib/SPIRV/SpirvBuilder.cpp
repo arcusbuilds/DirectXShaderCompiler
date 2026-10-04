@@ -199,7 +199,13 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
                                            SourceLocation loc,
                                            SourceRange range) {
   assert(insertPoint && "null insert point");
-  auto *instruction = new (context) SpirvLoad(resultType, loc, pointer, range);
+  // A bitfield access chain is typed after its storage unit, which may differ
+  // in signedness from the field being loaded. OpLoad must match the pointee.
+  const QualType loadType = pointer->getBitfieldInfo().hasValue() &&
+                                    !pointer->getAstResultType().isNull()
+                                ? pointer->getAstResultType()
+                                : resultType;
+  auto *instruction = new (context) SpirvLoad(loadType, loc, pointer, range);
   instruction->setStorageClass(pointer->getStorageClass());
   instruction->setLayoutRule(pointer->getLayoutRule());
   instruction->setRValue(true);
@@ -214,13 +220,13 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
       AlignmentSizeCalculator alignmentCalc(astContext, spirvOptions);
       uint32_t stride;
       std::tie(align, std::ignore) = alignmentCalc.getAlignmentAndSize(
-          resultType, pointer->getLayoutRule(), llvm::None, &stride);
+          loadType, pointer->getLayoutRule(), llvm::None, &stride);
     }
     instruction->setAlignment(align);
   }
 
   if (pointer->containsAliasComponent() &&
-      isAKindOfStructuredOrByteBuffer(resultType)) {
+      isAKindOfStructuredOrByteBuffer(loadType)) {
     instruction->setStorageClass(spv::StorageClass::Uniform);
     // Now it is a pointer to the global resource, which is lvalue.
     instruction->setRValue(false);
@@ -250,8 +256,16 @@ SpirvInstruction *SpirvBuilder::createLoad(QualType resultType,
   if (!bitfieldInfo.hasValue())
     return instruction;
 
-  return createBitFieldExtract(resultType, instruction,
-                               bitfieldInfo->offsetInBits,
+  // OpBitFieldSExtract/UExtract require Base and Result Type to be equal, so
+  // reinterpret the storage word as the field's type before extracting. The
+  // extract must happen in the field's own type: the opcode picked from it is
+  // what decides between sign- and zero-extension.
+  SpirvInstruction *base = instruction;
+  if (loadType != resultType)
+    base =
+        createUnaryOp(spv::Op::OpBitcast, resultType, instruction, loc, range);
+
+  return createBitFieldExtract(resultType, base, bitfieldInfo->offsetInBits,
                                bitfieldInfo->sizeInBits, loc, range);
 }
 
@@ -314,12 +328,18 @@ SpirvStore *SpirvBuilder::createStore(SpirvInstruction *address,
     lowerTypeVisitor.visitInstruction(value);
     context.addToInstructionsWithLoweredType(value);
 
-    bitfieldLoad = createLoad(value->getResultType(), address, loc, range);
+    // The pointer is typed after the bitfield's storage unit, which may differ
+    // in signedness from the value being stored. Load and insert in the unit's
+    // type; createBitFieldInsert reinterprets the value into it.
+    const SpirvType *storageType = lowerTypeVisitor.lowerType(
+        address->getAstResultType(), address->getLayoutRule(), llvm::None, loc);
+
+    bitfieldLoad = createLoad(storageType, address, loc, range);
     source = createBitFieldInsert(/*QualType*/ {}, bitfieldLoad, value,
                                   bitfieldInfo->offsetInBits,
                                   bitfieldInfo->sizeInBits, loc, range);
-    source->setResultType(value->getResultType());
-    source->setAstResultType(value->getAstResultType());
+    source->setResultType(storageType);
+    source->setAstResultType(address->getAstResultType());
   }
 
   auto *instruction =
@@ -1082,9 +1102,27 @@ SpirvBuilder::createBitFieldInsert(QualType resultType, SpirvInstruction *base,
                                        spirvOptions.enable16BitTypes);
   }
 
+  // The emulated path already bitcasts `insert` into the result type
+  // unconditionally, so it needs no help here.
   if (bitwidth != 32)
     return createEmulatedBitFieldInsert(resultType, bitwidth, base, insert,
                                         bitOffset, bitCount, loc, range);
+
+  // OpBitFieldInsert requires Base and Insert to have the result type.
+  LowerTypeVisitor lowerTypeVisitor(astContext, context, spirvOptions, *this);
+  const SpirvType *storageType = base->getResultType();
+  if (!storageType)
+    storageType = lowerTypeVisitor.lowerType(resultType, base->getLayoutRule(),
+                                             llvm::None, loc);
+  const SpirvType *insertType = insert->getResultType();
+  if (!insertType)
+    insertType = lowerTypeVisitor.lowerType(
+        insert->getAstResultType(), insert->getLayoutRule(), llvm::None, loc);
+  if (storageType != insertType)
+    insert =
+        resultType.isNull()
+            ? createUnaryOp(spv::Op::OpBitcast, storageType, insert, loc)
+            : createUnaryOp(spv::Op::OpBitcast, resultType, insert, loc, range);
 
   auto *insertOffset =
       getConstantInt(astContext.UnsignedIntTy, llvm::APInt(32, bitOffset));

@@ -26,6 +26,14 @@ struct S4 {
 };
 // CHECK-DAG: %S4 = OpTypeStruct %long
 
+// Mixed signedness at 16-bit width: f1 opens a %ushort storage word, so the
+// signed f2 bitcasts into it before the shift+mask emulated insert.
+struct S5 {
+  uint16_t f1 : 4;
+  int16_t f2 : 5;
+};
+// CHECK-DAG: %S5 = OpTypeStruct %ushort
+
 [numthreads(1, 1, 1)]
 void main() {
   S1 s1;
@@ -144,5 +152,20 @@ void main() {
 //                                                       0x0000000100000000
 // CHECK:   [[src:%[0-9]+]] = OpBitwiseAnd %long [[tmp]] %ulong_4294967296
 // CHECK:   [[mix:%[0-9]+]] = OpBitwiseOr %long [[dst]] [[src]]
+// CHECK:                     OpStore [[ptr]] [[mix]]
+
+  S5 s5;
+  s5.f2 = 9;
+// CHECK:   [[ptr:%[0-9]+]] = OpAccessChain %_ptr_Function_ushort %s5 %int_0
+// CHECK:   [[tmp:%[0-9]+]] = OpLoad %ushort [[ptr]]
+//                                                         0xfe0f
+// CHECK:   [[dst:%[0-9]+]] = OpBitwiseAnd %ushort [[tmp]] %ushort_65039
+//         The emulated insert reinterprets the value into the storage unit's
+//         type itself, so the signedness mismatch costs a single bitcast.
+// CHECK:   [[val:%[0-9]+]] = OpBitcast %ushort %short_9
+// CHECK:   [[tmp:%[0-9]+]] = OpShiftLeftLogical %ushort [[val]] %uint_4
+//                                                         0x01f0
+// CHECK:   [[src:%[0-9]+]] = OpBitwiseAnd %ushort [[tmp]] %ushort_496
+// CHECK:   [[mix:%[0-9]+]] = OpBitwiseOr %ushort [[dst]] [[src]]
 // CHECK:                     OpStore [[ptr]] [[mix]]
 }

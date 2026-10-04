@@ -17,8 +17,7 @@
 // CHECK-NOT: OpMemberDecorate %S5 2 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S6 0 Offset 0
-// CHECK:     OpMemberDecorate %S6 1 Offset 4
-// CHECK-NOT: OpMemberDecorate %S6 2 Offset {{.+}}
+// CHECK-NOT: OpMemberDecorate %S6 1 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S7 0 Offset 0
 // CHECK:     OpMemberDecorate %S7 1 Offset 4
@@ -34,10 +33,7 @@
 // CHECK-NOT: OpMemberDecorate %S9 2 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S10 0 Offset 0
-// CHECK:     OpMemberDecorate %S10 1 Offset 4
-// CHECK:     OpMemberDecorate %S10 2 Offset 8
-// CHECK:     OpMemberDecorate %S10 3 Offset 12
-// CHECK-NOT: OpMemberDecorate %S10 4 Offset {{.+}}
+// CHECK-NOT: OpMemberDecorate %S10 1 Offset {{.+}}
 
 // CHECK:     OpMemberDecorate %S11 0 Offset 0
 // CHECK:     OpMemberDecorate %S11 1 Offset 4
@@ -50,6 +46,15 @@
 // CHECK:     OpMemberDecorate %S13 0 Offset 0
 // CHECK:     OpMemberDecorate %S13 1 Offset 16
 // CHECK-NOT: OpMemberDecorate %S13 2 Offset {{.+}}
+
+// CHECK:     OpMemberDecorate %S15 0 Offset 0
+// CHECK-NOT: OpMemberDecorate %S15 1 Offset {{.+}}
+
+// CHECK:     OpMemberDecorate %S16 0 Offset 0
+// CHECK-NOT: OpMemberDecorate %S16 1 Offset {{.+}}
+
+// CHECK:     OpMemberDecorate %S17 0 Offset 0
+// CHECK-NOT: OpMemberDecorate %S17 1 Offset {{.+}}
 
 // CHECK: OpMemberDecorate %type_buff 0 Offset 0
 // CHECK: OpMemberDecorate %type_buff 1 Offset 16
@@ -64,21 +69,28 @@
 // CHECK: OpMemberDecorate %type_buff 10 Offset 160
 // CHECK: OpMemberDecorate %type_buff 11 Offset 176
 // CHECK: OpMemberDecorate %type_buff 12 Offset 192
+// CHECK: OpMemberDecorate %type_buff 13 Offset 224
+// CHECK: OpMemberDecorate %type_buff 14 Offset 240
+// CHECK: OpMemberDecorate %type_buff 15 Offset 256
+// CHECK: OpMemberDecorate %type_buff 16 Offset 272
 
 // CHECK:  %S1 = OpTypeStruct %uint
 // CHECK:  %S2 = OpTypeStruct %uint
 // CHECK:  %S3 = OpTypeStruct %uint
 // CHECK:  %S4 = OpTypeStruct %uint
 // CHECK:  %S5 = OpTypeStruct %uint %uint
-// CHECK:  %S6 = OpTypeStruct %uint %int
+// CHECK:  %S6 = OpTypeStruct %uint
 // CHECK:  %S7 = OpTypeStruct %uint %uint %uint
 // CHECK:  %S8 = OpTypeStruct %uint %uint
 // CHECK:  %S9 = OpTypeStruct %uint %uint
-// CHECK: %S10 = OpTypeStruct %uint %int %uint %int
+// CHECK: %S10 = OpTypeStruct %uint
 // CHECK: %S11 = OpTypeStruct %uint %uint
 // CHECK: %S12 = OpTypeStruct %uint %uint
 // CHECK: %S13 = OpTypeStruct %uint %v4float
 // CHECK: %S14 = OpTypeStruct %uint
+// CHECK: %S15 = OpTypeStruct %int
+// CHECK: %S16 = OpTypeStruct %int
+// CHECK: %S17 = OpTypeStruct %uint
 
 // Sanity check.
 struct S1 {
@@ -107,7 +119,7 @@ struct S5 {
     uint f2 : 3;
 };
 
-// Bitfield merging: type.
+// Bitfield merging: mixed signedness.
 struct S6 {
     uint f2 : 1;
      int f1 : 1;
@@ -157,6 +169,30 @@ struct S14 {
     uint f3 : 8;
 };
 
+// Bitfield merging: signedness, from the reported issues.
+// https://github.com/microsoft/DirectXShaderCompiler/issues/8857
+struct S15 {
+     int f1 : 7;
+    uint f2 : 2;
+    uint f3 : 22;
+};
+
+// An enum-class bitfield lowers to a signed integer, so it hit the same bug.
+// https://github.com/microsoft/DirectXShaderCompiler/issues/8470
+enum class E16 : uint { A = 0, B = 1 };
+struct S16 {
+    E16  f1 : 2;
+    uint f2 : 2;
+};
+
+// Booleans lower to a 32-bit unsigned integer under any layout rule, so bool
+// bitfields merge with same-width integer bitfields.
+struct S17 {
+    bool f1 : 1;
+     int f2 : 1;
+    uint f3 : 1;
+};
+
 cbuffer buff : register(b0) {
   S1 CB_s1;
   S2 CB_s2;
@@ -172,6 +208,9 @@ cbuffer buff : register(b0) {
   S12 CB_s12;
   S13 CB_s13;
   S14 CB_s14;
+  S15 CB_s15;
+  S16 CB_s16;
+  S17 CB_s17;
 }
 
 uint main() : A {
